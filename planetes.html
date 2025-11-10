@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Penjat de Planetes</title>
+    <!-- Carrega de Tailwind CSS per a un estil ràpid i responsiu -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Carrega d'icones Lucide (per si es volen afegir elements visuals) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Estils personalitzats per al tema espacial i el dibuix del penjat */
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@400;600&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d0e1b; /* Blau fosc espacial */
+            color: #ffffff;
+            min-height: 100vh;
+        }
+
+        /* Estil del títol principal */
+        .game-title {
+            font-family: 'Orbitron', sans-serif;
+            text-shadow: 0 0 10px #0ff, 0 0 20px #0ff; /* Efecte de neó cian */
+        }
+
+        /* Estil per al dibuix del penjat (ASCII Art) */
+        #hangman-display {
+            font-family: monospace;
+            font-size: 1.25rem;
+            line-height: 1.2;
+            color: #ffcc00; /* Groc brillant */
+            white-space: pre;
+            margin-bottom: 1rem;
+            min-height: 180px; /* Assegura espai per a tot el dibuix */
+            display: flex;
+            justify-content: center;
+        }
+
+        /* Estil per als botons del teclat */
+        .key-btn {
+            background-color: #1f2937; /* Gris fosc */
+            color: #e5e7eb;
+            transition: all 0.1s ease;
+            box-shadow: 0 4px #0f172a;
+        }
+
+        .key-btn:hover:not(:disabled) {
+            background-color: #374151;
+            transform: translateY(-1px);
+            box-shadow: 0 5px #0f172a;
+        }
+
+        .key-btn:disabled {
+            background-color: #0b1a2c;
+            color: #4b5563;
+            box-shadow: 0 2px #0f172a;
+        }
+
+        /* Estil per al missatge de guanyar/perdre (Modal) */
+        .modal-card {
+            background-color: #1f2937;
+            border: 3px solid #0ff;
+            box-shadow: 0 0 20px #0ff;
+        }
+
+        /* Animació del botó de reiniciar */
+        .restart-btn {
+            transition: transform 0.1s ease-in-out, box-shadow 0.1s ease-in-out;
+            background: linear-gradient(135deg, #0f4c81, #1e90ff);
+            box-shadow: 0 5px #0a3d68;
+        }
+        .restart-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 3px #0a3d68;
+        }
+    </style>
+</head>
+<body class="p-4 flex items-center justify-center">
+
+    <div id="game-container" class="w-full max-w-xl mx-auto p-6 md:p-8 rounded-xl border border-blue-800 bg-gray-900 shadow-2xl">
+
+        <h1 class="game-title text-4xl md:text-5xl text-center font-bold mb-6 text-cyan-400">
+            Joc del Penjat: Planetes
+        </h1>
+
+        <!-- Dibuix del Penjat i Missatges -->
+        <div class="flex flex-col items-center mb-6">
+            <div id="hangman-display"></div>
+            <p id="attempts-display" class="text-lg font-semibold text-red-400 mb-4">
+                Intents Restants: 6
+            </p>
+        </div>
+
+        <!-- Paraula a Endevinar -->
+        <div id="word-display" class="text-5xl md:text-6xl tracking-widest text-center font-bold mb-8 p-4 rounded-lg bg-gray-800 border-b-4 border-cyan-500">
+            _ _ _ _ _
+        </div>
+
+        <!-- Teclat Virtual -->
+        <div id="keyboard" class="grid grid-cols-7 md:grid-cols-9 gap-2 mb-6">
+            <!-- Els botons es generaran amb JavaScript -->
+        </div>
+
+        <!-- Missatges (Lletres utilitzades) -->
+        <div class="text-center text-sm mt-4 text-gray-400">
+            Lletres utilitzades: <span id="used-letters" class="font-mono text-base text-yellow-300"></span>
+        </div>
+
+        <!-- Missatge Flotant (Modal) -->
+        <div id="modal" class="fixed inset-0 bg-black bg-opacity-75 z-50 hidden items-center justify-center p-4">
+            <div class="modal-card w-full max-w-sm p-6 rounded-lg text-center">
+                <h2 id="modal-title" class="text-3xl font-bold mb-4"></h2>
+                <p id="modal-message" class="text-lg mb-6"></p>
+                <p class="text-sm text-gray-300 mb-6">La paraula era: <span id="correct-word" class="font-bold text-xl text-yellow-400"></span></p>
+                <button id="restart-button" class="restart-btn w-full py-3 rounded-lg text-xl font-bold text-white shadow-lg">
+                    Tornar a Jugar
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // Constants del joc
+        const PLANETS = [
+            'MERCURI', 'VENUS', 'TERRA', 'MART',
+            'JÚPITER', 'SATURN', 'URÀ', 'NEPTÚ'
+        ];
+        const MAX_ATTEMPTS = 6;
+        const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZÀÈÉÍÒÓÚ'; // Inclou lletres accentuades necessàries
+
+        // Estats del joc
+        let secretWord = '';
+        let maskedWord = [];
+        let guessedLetters = new Set();
+        let attemptsLeft = MAX_ATTEMPTS;
+
+        // Elements del DOM
+        const wordDisplay = document.getElementById('word-display');
+        const attemptsDisplay = document.getElementById('attempts-display');
+        const hangmanDisplay = document.getElementById('hangman-display');
+        const keyboard = document.getElementById('keyboard');
+        const usedLettersDisplay = document.getElementById('used-letters');
+        const modal = document.getElementById('modal');
+        const modalTitle = document.getElementById('modal-title');
+        const modalMessage = document.getElementById('modal-message');
+        const correctWordDisplay = document.getElementById('correct-word');
+        const restartButton = document.getElementById('restart-button');
+
+        // Fases del dibuix del Penjat (7 fases: 0 a 6 errors)
+        const HANGMAN_STAGES = [
+            // 0 errors (Estat inicial)
+            `
+  +---+
+  |   |
+      |
+      |
+      |
+      |
+========`,
+            // 1 error (Cap)
+            `
+  +---+
+  |   |
+  O   |
+      |
+      |
+      |
+========`,
+            // 2 errors (Cos)
+            `
+  +---+
+  |   |
+  O   |
+  |   |
+      |
+      |
+========`,
+            // 3 errors (Braç Esquerre)
+            `
+  +---+
+  |   |
+  O   |
+ /|   |
+      |
+      |
+========`,
+            // 4 errors (Braç Dret)
+            `
+  +---+
+  |   |
+  O   |
+ /|\\  |
+      |
+      |
+========`,
+            // 5 errors (Cama Esquerre)
+            `
+  +---+
+  |   |
+  O   |
+ /|\\  |
+ /    |
+      |
+========`,
+            // 6 errors (Mort - Cama Dreta)
+            `
+  +---+
+  |   |
+  O   |
+ /|\\  |
+ / \\  |
+      |
+========`
+        ];
+
+        /**
+         * Selecciona una paraula secreta i inicialitza l'estat del joc.
+         */
+        function initGame() {
+            // Reinicia l'estat del joc
+            secretWord = PLANETS[Math.floor(Math.random() * PLANETS.length)];
+            maskedWord = Array(secretWord.length).fill('_');
+            guessedLetters.clear();
+            attemptsLeft = MAX_ATTEMPTS;
+
+            // Neteja missatges i amaga el modal
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+
+            // Actualitza la UI
+            updateDisplay();
+            createKeyboard();
+        }
+
+        /**
+         * Actualitza la paraula, els intents, les lletres usades i el dibuix del penjat.
+         */
+        function updateDisplay() {
+            // Actualitza la paraula (amb espais)
+            wordDisplay.textContent = maskedWord.join(' ');
+
+            // Actualitza el dibuix del penjat
+            const errors = MAX_ATTEMPTS - attemptsLeft;
+            hangmanDisplay.textContent = HANGMAN_STAGES[errors];
+
+            // Actualitza els intents restants
+            attemptsDisplay.textContent = `Intents Restants: ${attemptsLeft}`;
+            
+            // Actualitza les lletres utilitzades
+            usedLettersDisplay.textContent = Array.from(guessedLetters).sort().join(', ');
+        }
+
+        /**
+         * Genera els botons del teclat virtual.
+         */
+        function createKeyboard() {
+            keyboard.innerHTML = '';
+            // Separem les lletres en dues files per a millor visualització en mòbil
+            const lettersRow1 = 'QWERTYUIOPASDFGHJKLZXCVBNM';
+            const lettersRow2 = 'ÀÈÉÍÒÓÚ'; // Lletres accentuades poc comunes
+
+            // Generem tots els botons
+            (lettersRow1 + lettersRow2).split('').forEach(letter => {
+                const button = document.createElement('button');
+                button.textContent = letter;
+                button.classList.add('key-btn', 'p-2', 'rounded', 'font-bold', 'text-xl', 'uppercase');
+                button.setAttribute('data-letter', letter);
+                button.onclick = () => handleGuess(letter);
+                keyboard.appendChild(button);
+            });
+        }
+
+        /**
+         * Mostra el missatge de final de partida.
+         * @param {boolean} isWin - True si ha guanyat, False si ha perdut.
+         */
+        function showResult(isWin) {
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            correctWordDisplay.textContent = secretWord;
+
+            if (isWin) {
+                modalTitle.textContent = "🥳 HAS GUANYAT! 🥳";
+                modalTitle.classList.remove('text-red-500');
+                modalTitle.classList.add('text-green-400');
+                modalMessage.textContent = "Felicitats! Has endevinat el planeta.";
+                document.getElementById('modal').querySelector('.modal-card').style.borderColor = '#00ff7f';
+                document.getElementById('modal').querySelector('.modal-card').style.boxShadow = '0 0 20px #00ff7f';
+            } else {
+                modalTitle.textContent = "😔 HAS PERDUT 😔";
+                modalTitle.classList.remove('text-green-400');
+                modalTitle.classList.add('text-red-500');
+                modalMessage.textContent = "Oh, no! El penjat ha estat completat.";
+                document.getElementById('modal').querySelector('.modal-card').style.borderColor = '#ff6347';
+                document.getElementById('modal').querySelector('.modal-card').style.boxShadow = '0 0 20px #ff6347';
+            }
+
+            // Deshabilita el teclat
+            document.querySelectorAll('.key-btn').forEach(btn => btn.disabled = true);
+        }
+        
+        /**
+         * Processa la lletra endevinada per l'usuari.
+         * @param {string} letter - La lletra que s'ha endevinat.
+         */
+        function handleGuess(letter) {
+            const guess = letter.toUpperCase();
+
+            // Si ja s'ha endevinat o el joc ha acabat, ignora
+            if (guessedLetters.has(guess) || attemptsLeft === 0 || !maskedWord.includes('_')) {
+                return;
+            }
+
+            // Marca la lletra com utilitzada i deshabilita el botó
+            guessedLetters.add(guess);
+            document.querySelector(`[data-letter="${guess}"]`).disabled = true;
+
+            let correctGuess = false;
+            
+            // Comprova si la lletra és a la paraula secreta
+            for (let i = 0; i < secretWord.length; i++) {
+                // Utilitzem un enfocament senzill de coincidència exacta
+                if (secretWord[i] === guess) {
+                    maskedWord[i] = guess;
+                    correctGuess = true;
+                }
+            }
+
+            // Si no és correcte, resta un intent
+            if (!correctGuess) {
+                attemptsLeft--;
+            }
+
+            // Actualitza la UI
+            updateDisplay();
+
+            // Comprova les condicions de final de joc
+            if (!maskedWord.includes('_')) {
+                // Guanyat
+                showResult(true);
+            } else if (attemptsLeft === 0) {
+                // Perdut
+                // Revela la paraula completa en el display principal
+                wordDisplay.textContent = secretWord.split('').join(' ');
+                showResult(false);
+            }
+        }
+
+        // --- Configuració d'esdeveniments ---
+
+        // Inicia el joc quan la pàgina es carrega
+        window.onload = initGame;
+
+        // Afegir l'esdeveniment de reiniciar al botó del modal
+        restartButton.addEventListener('click', initGame);
+
+        // Afegir esdeveniment per permetre teclejar amb el teclat físic
+        document.addEventListener('keydown', (event) => {
+            const key = event.key.toUpperCase();
+            // Comprova que sigui una lletra de l'alfabet permès
+            if (ALPHABET.includes(key)) {
+                // Simula el clic al botó
+                const button = document.querySelector(`[data-letter="${key}"]`);
+                if (button && !button.disabled) {
+                    handleGuess(key);
+                }
+            } else if (event.key === 'Enter' && !modal.classList.contains('hidden')) {
+                // Si el modal està obert, l'Enter reinicia
+                initGame();
+            }
+        });
+
+    </script>
+</body>
+</html>
